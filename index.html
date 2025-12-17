@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simple Roulette (4 Tabs + Memory)</title>
+  <style>
+    :root{
+      --bg:#0b0f19; --card:#121a2b; --text:#e8eefc; --muted:#a6b3d1; --btn:#2a3b67;
+      --wheelSize: clamp(420px, 78vw, 680px);
+    }
+    body{ margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--text); }
+    header{ padding:18px 16px; border-bottom:1px solid rgba(255,255,255,.08); }
+    header h1{ margin:0; font-size:20px; }
+    header p{ margin:8px 0 0; color:var(--muted); font-size:14px; line-height:1.45; }
+    .wrap{ max-width:980px; margin:0 auto; padding:16px; }
+
+    .tabs{ display:flex; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+    .tab{
+      border:1px solid rgba(255,255,255,.14);
+      background: rgba(255,255,255,.06);
+      color:var(--text);
+      padding:12px 14px;
+      border-radius:999px;
+      cursor:pointer;
+      user-select:none;
+      touch-action:manipulation;
+      font-weight:900;
+      font-size:15px;
+    }
+    .tab[aria-selected="true"]{ background:var(--btn); }
+
+    .card{ background:var(--card); border:1px solid rgba(255,255,255,.08); border-radius:16px; padding:16px; box-shadow:0 10px 24px rgba(0,0,0,.25); }
+    .row{ display:flex; gap:12px; align-items:center; flex-wrap:wrap; justify-content: space-between; }
+    label{ font-size:13px; color:var(--muted); }
+    textarea, input[type="text"]{
+      background: rgba(255,255,255,.06);
+      color:var(--text);
+      border:1px solid rgba(255,255,255,.10);
+      border-radius:12px;
+      padding:10px 12px;
+      font-size:16px;
+    }
+    textarea{
+      width:100%;
+      height:220px;
+      resize:vertical;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+    button{
+      background:var(--btn);
+      color:var(--text);
+      border:1px solid rgba(255,255,255,.12);
+      border-radius:14px;
+      padding:12px 14px;
+      cursor:pointer;
+      font-weight:900;
+      font-size:16px;
+      touch-action: manipulation;
+    }
+    .hidden{ display:none !important; }
+
+    .wheel-center{ display:grid; place-items:center; margin-top:12px; }
+    .wheel-stack{
+      position:relative;
+      width:var(--wheelSize);
+      height:var(--wheelSize);
+      max-width:94vw;
+      max-height:94vw;
+    }
+    canvas{
+      width:100%;
+      height:100%;
+      background: rgba(255,255,255,.04);
+      border-radius:18px;
+      cursor:pointer;
+      touch-action:manipulation;
+      display:block;
+    }
+    .wheel-pointer{
+      position:absolute;
+      left:50%;
+      top:-28px;
+      transform:translateX(-50%);
+      width:0; height:0;
+      border-left:16px solid transparent;
+      border-right:16px solid transparent;
+      border-top:28px solid rgba(255,255,255,.92);
+      filter:drop-shadow(0 4px 6px rgba(0,0,0,.35));
+      pointer-events:none;
+      z-index:2;
+    }
+
+    .hint{ margin-top:10px; color:var(--muted); font-size:14px; text-align:center; }
+    .controls{ margin-top:12px; display:flex; gap:12px; flex-wrap:wrap; justify-content:center; }
+
+    /* Winner banner */
+    .banner{
+      position:fixed; inset:0;
+      background:rgba(0,0,0,.72);
+      display:grid; place-items:center;
+      z-index:9999;
+      padding:20px;
+    }
+    .banner-inner{
+      width:min(900px,96vw);
+      background:rgba(255,255,255,.10);
+      border:1px solid rgba(255,255,255,.16);
+      border-radius:24px;
+      padding:28px 18px;
+      text-align:center;
+      box-shadow:0 18px 50px rgba(0,0,0,.45);
+    }
+    .banner-text{
+      font-size:clamp(32px, 7vw, 72px);
+      font-weight:950;
+      letter-spacing:.3px;
+      line-height:1.05;
+      word-break:break-word;
+    }
+    .banner-hint{ margin-top:14px; font-size:15px; color:var(--muted); }
+  </style>
+</head>
+
+<body>
+  <header>
+    <div class="wrap">
+      <h1>Simple Roulette (tap the wheel)</h1>
+      <p>
+        Tap a tab to switch wheels. Tap the wheel to spin. After it stops, the winner appears in a big banner and is removed.
+        Use <b>Reset</b> to restore your saved list. Everything is remembered when you reopen.
+      </p>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="tabs" role="tablist" aria-label="Wheel tabs">
+      <button class="tab" id="tab0" role="tab" aria-selected="true"  type="button"></button>
+      <button class="tab" id="tab1" role="tab" aria-selected="false" type="button"></button>
+      <button class="tab" id="tab2" role="tab" aria-selected="false" type="button"></button>
+      <button class="tab" id="tab3" role="tab" aria-selected="false" type="button"></button>
+    </div>
+
+    <!-- Panels -->
+    <div class="card" id="panel0" role="tabpanel" aria-labelledby="tab0">
+      <div class="row">
+        <div>
+          <label>Tab name</label><br/>
+          <button id="rename0" type="button">Rename tab</button>
+        </div>
+      </div>
+
+      <div class="wheel-center">
+        <div class="wheel-stack">
+          <div class="wheel-pointer" aria-hidden="true"></div>
+          <canvas id="canvas0" aria-label="Wheel 1. Tap to spin."></canvas>
+        </div>
+      </div>
+
+      <div class="hint">Tap the wheel to spin.</div>
+
+      <div style="margin-top:14px;">
+        <label>Items (one per line)</label>
+        <textarea id="items0"></textarea>
+        <div class="controls">
+          <button id="apply0" type="button">Apply list</button>
+          <button id="reset0" type="button">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card hidden" id="panel1" role="tabpanel" aria-labelledby="tab1">
+      <div class="row">
+        <div>
+          <label>Tab name</label><br/>
+          <button id="rename1" type="button">Rename tab</button>
+        </div>
+      </div>
+
+      <div class="wheel-center">
+        <div class="wheel-stack">
+          <div class="wheel-pointer" aria-hidden="true"></div>
+          <canvas id="canvas1" aria-label="Wheel 2. Tap to spin."></canvas>
+        </div>
+      </div>
+
+      <div class="hint">Tap the wheel to spin.</div>
+
+      <div style="margin-top:14px;">
+        <label>Items (one per line)</label>
+        <textarea id="items1"></textarea>
+        <div class="controls">
+          <button id="apply1" type="button">Apply list</button>
+          <button id="reset1" type="button">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card hidden" id="panel2" role="tabpanel" aria-labelledby="tab2">
+      <div class="row">
+        <div>
+          <label>Tab name</label><br/>
+          <button id="rename2" type="button">Rename tab</button>
+        </div>
+      </div>
+
+      <div class="wheel-center">
+        <div class="wheel-stack">
+          <div class="wheel-pointer" aria-hidden="true"></div>
+          <canvas id="canvas2" aria-label="Wheel 3. Tap to spin."></canvas>
+        </div>
+      </div>
+
+      <div class="hint">Tap the wheel to spin.</div>
+
+      <div style="margin-top:14px;">
+        <label>Items (one per line)</label>
+        <textarea id="items2"></textarea>
+        <div class="controls">
+          <button id="apply2" type="button">Apply list</button>
+          <button id="reset2" type="button">Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card hidden" id="panel3" role="tabpanel" aria-labelledby="tab3">
+      <div class="row">
+        <div>
+          <label>Tab name</label><br/>
+          <button id="rename3" type="button">Rename tab</button>
+        </div>
+      </div>
+
+      <div class="wheel-center">
+        <div class="wheel-stack">
+          <div class="wheel-pointer" aria-hidden="true"></div>
+          <canvas id="canvas3" aria-label="Wheel 4. Tap to spin."></canvas>
+        </div>
+      </div>
+
+      <div class="hint">Tap the wheel to spin.</div>
+
+      <div style="margin-top:14px;">
+        <label>Items (one per line)</label>
+        <textarea id="items3"></textarea>
+        <div class="controls">
+          <button id="apply3" type="button">Apply list</button>
+          <button id="reset3" type="button">Reset</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Winner banner -->
+  <div id="banner" class="banner hidden" role="dialog" aria-modal="true" aria-label="Winner banner">
+    <div class="banner-inner">
+      <div id="bannerText" class="banner-text"></div>
+      <div class="banner-hint">Tap anywhere to clear</div>
+    </div>
+  </div>
+
+<script>
+/* ---------------- Banner ---------------- */
+const bannerEl = document.getElementById("banner");
+const bannerTextEl = document.getElementById("bannerText");
+
+function escapeHtml(s){
+  return String(s)
+    .replaceAll("&","&amp;")
+    .replaceAll("<","&lt;")
+    .replaceAll(">","&gt;")
+    .replaceAll('"',"&quot;")
+    .replaceAll("'","&#039;");
+}
+function showBanner(text){
+  bannerTextEl.innerHTML = escapeHtml(text);
+  bannerEl.classList.remove("hidden");
+}
+function hideBanner(){
+  bannerEl.classList.add("hidden");
+  bannerTextEl.textContent = "";
+}
+bannerEl.addEventListener("click", hideBanner);
+bannerEl.addEventListener("touchstart", (e)=>{ e.preventDefault(); hideBanner(); }, { passive:false });
+document.addEventListener("keydown", (e)=>{ if(e.key==="Escape") hideBanner(); });
+
+/* ---------------- Storage keys ---------------- */
+const TAB_STORAGE_KEY = "simpleRoulette_tabNames_v1";
+const WHEEL_STATE_KEY = "simpleRoulette_wheelStates_v1";
+const UI_STATE_KEY    = "simpleRoulette_ui_v1";
+
+/* ---------------- Defaults (only used the first time) ---------------- */
+const DEFAULT_TAB_NAMES = ["Wheel A","Wheel B","Wheel C","Wheel D"];
+const DEFAULT_TAB_ITEMS = [
+  ["Yes", "No"],
+  ["Apple","Banana","Orange","Grape","Mango","Pineapple","Peach","Strawberry"],
+  ["Study","Workout","Clean","Cook","Walk","Game","Read","Nap"],
+  ["Phase 1","Phase 2","Phase 3","Phase 4","Phase 5"]
+];
+
+/* ---------------- Tab names (rename + persist) ---------------- */
+function loadTabNames(){
+  try{
+    const raw = localStorage.getItem(TAB_STORAGE_KEY);
+    if(!raw) return DEFAULT_TAB_NAMES.slice();
+    const arr = JSON.parse(raw);
+    if(!Array.isArray(arr) || arr.length !== 4) return DEFAULT_TAB_NAMES.slice();
+    return arr.map((x,i)=> (String(x||"").trim() || DEFAULT_TAB_NAMES[i]));
+  }catch{
+    return DEFAULT_TAB_NAMES.slice();
+  }
+}
+function saveTabNames(names){
+  localStorage.setItem(TAB_STORAGE_KEY, JSON.stringify(names));
+}
+let tabNames = loadTabNames();
+
+/* ---------------- Helpers ---------------- */
+function parseTextarea(text){
+  return text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+}
+function cryptoRandomInt(maxExclusive){
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return buf[0] % maxExclusive;
+}
+function cryptoRandomFloat(){
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return buf[0] / 4294967296; // [0,1)
+}
+
+/* ---------------- HiDPI canvas sizing (keeps pointer accurate) ---------------- */
+function resizeHiDPICanvas(canvas){
+  const rect = canvas.getBoundingClientRect();
+  const size = Math.min(rect.width, rect.height);
+  if(!isFinite(size) || size < 50) return false;
+
+  const dpr = window.devicePixelRatio || 1;
+  const px = Math.max(1, Math.round(size * dpr));
+
+  if(canvas.width !== px || canvas.height !== px){
+    canvas.width = px;
+    canvas.height = px;
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // draw in CSS px
+    canvas._cssSize = size;
+  }else{
+    canvas._cssSize = size;
+  }
+  return true;
+}
+
+/* ---------------- Wheel ---------------- */
+function makeWheel(canvas, textareaEl, onStateChange){
+  const ctx = canvas.getContext("2d");
+  const state = { items:[], originalItems:[], rotation:0, spinning:false };
+
+  function normalizeAngle(a){
+    const TWO_PI = Math.PI * 2;
+    return ((a % TWO_PI) + TWO_PI) % TWO_PI;
+  }
+  function size(){
+    const bcr = canvas.getBoundingClientRect();
+    return canvas._cssSize || Math.min(bcr.width, bcr.height) || 520;
+  }
+  function R(){ return size()/2 - 12; }
+  function syncTextarea(){ textareaEl.value = state.items.join("\n"); }
+
+  function drawEmpty(){
+    const S = size();
+    const r = R();
+    ctx.clearRect(0,0,S,S);
+    ctx.save();
+    ctx.translate(S/2,S/2);
+    ctx.beginPath();
+    ctx.arc(0,0,r,0,Math.PI*2);
+    ctx.fillStyle = "rgba(255,255,255,.08)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.18)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    ctx.font = "900 18px system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Empty", 0, -10);
+    ctx.fillStyle = "rgba(255,255,255,.65)";
+    ctx.font = "700 13px system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial";
+    ctx.fillText("Tap Reset to restore", 0, 14);
+    ctx.restore();
+  }
+
+  function draw(){
+    const S = size();
+    const r = R();
+    ctx.clearRect(0,0,S,S);
+
+    if(state.items.length === 0){ drawEmpty(); return; }
+
+    ctx.save();
+    ctx.translate(S/2,S/2);
+    ctx.rotate(state.rotation);
+
+    const n = state.items.length;
+    const seg = (Math.PI*2)/n;
+
+    for(let i=0;i<n;i++){
+      const a0 = i*seg;
+      const a1 = a0+seg;
+
+      const hue = Math.floor((i/n)*360);
+      ctx.beginPath();
+      ctx.moveTo(0,0);
+      ctx.arc(0,0,r,a0,a1,false);
+      ctx.closePath();
+      ctx.fillStyle = `hsl(${hue} 70% 45%)`;
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(0,0,0,.35)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Labels: aligned with segment angle
+      const label = state.items[i] ?? "";
+      const fontSize = Math.max(12, Math.min(22, Math.floor(300 / Math.max(6, n))));
+      const mid = a0 + seg/2;
+
+      ctx.save();
+      ctx.rotate(mid);
+      ctx.translate(r * 0.64, 0);
+
+      const flip = (mid > Math.PI/2 && mid < (3*Math.PI)/2);
+      if(flip) ctx.rotate(Math.PI);
+
+      ctx.fillStyle = "rgba(255,255,255,.95)";
+      ctx.font = `900 ${fontSize}px system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const maxLen = 22;
+      const text = label.length > maxLen ? (label.slice(0, maxLen-1) + "…") : label;
+      ctx.fillText(text, 0, 0);
+
+      ctx.restore();
+    }
+
+    ctx.beginPath();
+    ctx.arc(0,0,22,0,Math.PI*2);
+    ctx.fillStyle = "rgba(255,255,255,.9)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,.25)";
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function currentIndex(){
+    const n = state.items.length;
+    if(!n) return -1;
+    const seg = (Math.PI*2)/n;
+    const TWO_PI = Math.PI*2;
+    // pointer is top center = -PI/2
+    const theta = ((-Math.PI/2 - state.rotation) % TWO_PI + TWO_PI) % TWO_PI;
+    return Math.floor(theta / seg);
+  }
+
+  function setItems(items, {setAsOriginal=false} = {}){
+    state.items = items.slice(0, 500);
+    if(setAsOriginal) state.originalItems = state.items.slice();
+    draw();
+    syncTextarea();
+    onStateChange?.();
+  }
+
+  function setFullState({items, originalItems, rotation}){
+    state.items = Array.isArray(items) ? items.slice(0,500) : [];
+    state.originalItems = Array.isArray(originalItems) ? originalItems.slice(0,500) : state.items.slice();
+    state.rotation = typeof rotation === "number" ? rotation : 0;
+    draw();
+    syncTextarea();
+  }
+
+  function resetToOriginal(){
+    setItems(state.originalItems, {setAsOriginal:false});
+  }
+
+  // Natural “hand-spun” curve: smooth accel -> true coast -> smooth decel (no sticky crawl)
+  function buildRouletteProfile(steps){
+    const accelDur = 0.12 + cryptoRandomFloat() * 0.07; // 0.12..0.19
+    const decelDur = 0.18 + cryptoRandomFloat() * 0.08; // 0.18..0.26
+    const coastDur = Math.max(0.18, 1 - accelDur - decelDur);
+    const accelEnd = accelDur;
+    const decelStart = accelDur + coastDur;
+
+    const sag = 0.06 + cryptoRandomFloat() * 0.06; // 0.06..0.12
+
+    function smootherstep01(x){
+      x = Math.max(0, Math.min(1, x));
+      return x*x*x*(x*(x*6 - 15) + 10); // C2 smooth
+    }
+
+    const Vmax = 1.0;
+
+    function vel(t){
+      if(t < accelEnd){
+        const u = t / accelEnd;
+        return Vmax * smootherstep01(u);
+      }
+
+      if(t < decelStart){
+        const u = (t - accelEnd) / coastDur;
+        const drop = sag * smootherstep01(u);
+        return Vmax * (1 - drop);
+      }
+
+      const u = (t - decelStart) / decelDur;
+      const startV = Vmax * (1 - sag);
+      return startV * smootherstep01(1 - u);
+    }
+
+    const lut = new Float64Array(steps + 1);
+    let total = 0;
+    let prevV = vel(0);
+    lut[0] = 0;
+
+    for(let i=1;i<=steps;i++){
+      const t = i / steps;
+      const v = vel(t);
+      total += (prevV + v) * 0.5 * (1/steps);
+      lut[i] = total;
+      prevV = v;
+    }
+
+    for(let i=0;i<=steps;i++) lut[i] = lut[i] / total;
+    return lut;
+  }
+
+  function spinTap(){
+    if(state.spinning) return;
+
+    const n = state.items.length;
+    if(n === 0){ showBanner("Nothing to spin — Reset first"); return; }
+
+    if(n === 1){
+      const winner = state.items[0];
+      showBanner(winner);
+      state.items.splice(0,1);
+      draw(); syncTextarea();
+      onStateChange?.();
+      return;
+    }
+
+    state.spinning = true;
+
+    const seg = (Math.PI*2)/n;
+
+    // Choose winning slice + random landing inside slice (not always center)
+    const idx = cryptoRandomInt(n);
+    const margin = 0.03;
+    const u = margin + cryptoRandomFloat() * (1 - 2*margin);
+    const thetaPick = idx * seg + u * seg;
+
+    const desiredNorm = normalizeAngle(-Math.PI/2 - thetaPick);
+
+    // Spins tuned for 10 seconds
+    const spins = 6 + cryptoRandomFloat() * 7; // 6..13 turns
+    const TWO_PI = Math.PI*2;
+
+    const minTarget = state.rotation + spins * TWO_PI;
+    let target = desiredNorm;
+    while(target < minTarget) target += TWO_PI;
+
+    const start = state.rotation;
+    const delta = target - start;
+
+    const durationMs = 10000; // 10 seconds
+    const t0 = performance.now();
+
+    const STEPS = 1600;
+    const lut = buildRouletteProfile(STEPS);
+
+    function step(now){
+      const t = Math.min(1, (now - t0) / durationMs);
+
+      const x = t * STEPS;
+      const i = Math.floor(x);
+      const f = x - i;
+      const s = (i >= STEPS) ? 1 : (lut[i] + (lut[i+1] - lut[i]) * f);
+
+      state.rotation = start + delta * s;
+      draw();
+
+      if(t < 1){
+        requestAnimationFrame(step);
+      }else{
+        state.spinning = false;
+        state.rotation = normalizeAngle(state.rotation);
+
+        const finalIdx = currentIndex();
+        const winner = state.items[finalIdx] ?? "(none)";
+        showBanner(winner);
+
+        if(finalIdx >= 0) state.items.splice(finalIdx, 1);
+        draw(); syncTextarea();
+        onStateChange?.();
+      }
+    }
+    requestAnimationFrame(step);
+  }
+
+  canvas.addEventListener("click", spinTap);
+  canvas.addEventListener("touchstart", (e)=>{ e.preventDefault(); spinTap(); }, {passive:false});
+
+  return { state, draw, setItems, setFullState, resetToOriginal };
+}
+
+/* ---------------- Tabs UI ---------------- */
+let activeIdx = 0;
+const tabEls   = [0,1,2,3].map(i=>document.getElementById(`tab${i}`));
+const panelEls = [0,1,2,3].map(i=>document.getElementById(`panel${i}`));
+const itemsEls = [0,1,2,3].map(i=>document.getElementById(`items${i}`));
+const canvasEls= [0,1,2,3].map(i=>document.getElementById(`canvas${i}`));
+
+function renderTabs(){ tabEls.forEach((el,i)=>{ el.textContent = tabNames[i]; }); }
+
+function saveUIState(){ localStorage.setItem(UI_STATE_KEY, JSON.stringify({activeIdx})); }
+function loadUIState(){
+  try{
+    const raw = localStorage.getItem(UI_STATE_KEY);
+    if(!raw) return;
+    const parsed = JSON.parse(raw);
+    if(parsed && Number.isInteger(parsed.activeIdx) && parsed.activeIdx>=0 && parsed.activeIdx<4) activeIdx = parsed.activeIdx;
+  }catch{}
+}
+
+function setActiveTab(i){
+  activeIdx = i;
+  tabEls.forEach((t,idx)=>t.setAttribute("aria-selected", String(idx===i)));
+  panelEls.forEach((p,idx)=>p.classList.toggle("hidden", idx!==i));
+  setTimeout(()=>{ if(resizeHiDPICanvas(canvasEls[i])) wheels[i].draw(); }, 0);
+  saveUIState();
+}
+tabEls.forEach((t,i)=>t.addEventListener("click", ()=>setActiveTab(i)));
+
+/* ---------------- Wheel state persistence ---------------- */
+function loadWheelStates(){
+  try{
+    const raw = localStorage.getItem(WHEEL_STATE_KEY);
+    if(!raw) return Array(4).fill(null);
+    const parsed = JSON.parse(raw);
+    if(!Array.isArray(parsed) || parsed.length!==4) return Array(4).fill(null);
+    return parsed;
+  }catch{ return Array(4).fill(null); }
+}
+let savedWheelStates = loadWheelStates();
+
+function saveWheelStates(){
+  const payload = wheels.map((w)=>({
+    items: w.state.items,
+    originalItems: w.state.originalItems,
+    rotation: w.state.rotation
+  }));
+  localStorage.setItem(WHEEL_STATE_KEY, JSON.stringify(payload));
+}
+
+/* ---------------- Create wheels ---------------- */
+renderTabs();
+loadUIState();
+
+function onAnyWheelChange(){ saveWheelStates(); }
+const wheels = [0,1,2,3].map(i => makeWheel(canvasEls[i], itemsEls[i], onAnyWheelChange));
+
+for(let i=0;i<4;i++){
+  const st = savedWheelStates[i];
+  const hasSaved = st && Array.isArray(st.items) && Array.isArray(st.originalItems);
+  if(hasSaved){
+    wheels[i].setFullState({ items: st.items, originalItems: st.originalItems, rotation: st.rotation });
+  }else{
+    wheels[i].setItems(DEFAULT_TAB_ITEMS[i] ?? [], { setAsOriginal:true });
+  }
+}
+
+/* Apply / Reset */
+for(let i=0;i<4;i++){
+  document.getElementById(`apply${i}`).addEventListener("click", ()=>{
+    const list = parseTextarea(itemsEls[i].value);
+    wheels[i].setItems(list, { setAsOriginal:true });
+    saveWheelStates();
+  });
+  document.getElementById(`reset${i}`).addEventListener("click", ()=>{
+    wheels[i].resetToOriginal();
+    saveWheelStates();
+  });
+}
+
+/* Rename tabs */
+for(let i=0;i<4;i++){
+  document.getElementById(`rename${i}`).addEventListener("click", ()=>{
+    const current = tabNames[i];
+    const next = prompt("New tab name:", current);
+    if(next == null) return;
+    const cleaned = String(next).trim();
+    tabNames[i] = cleaned || DEFAULT_TAB_NAMES[i];
+    saveTabNames(tabNames);
+    renderTabs();
+  });
+}
+
+/* init */
+setActiveTab(activeIdx);
+setTimeout(()=>{ if(resizeHiDPICanvas(canvasEls[activeIdx])) wheels[activeIdx].draw(); }, 0);
+window.addEventListener("resize", ()=>{
+  if(resizeHiDPICanvas(canvasEls[activeIdx])) wheels[activeIdx].draw();
+});
+</script>
+</body>
+</html>
